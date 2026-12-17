@@ -62,23 +62,32 @@ def ids_from_index(obj):
         values = obj
     elif isinstance(obj, dict):
         for field in ("items", "works", "records", "results", "data"):
-            if isinstance(obj.get(field), list):
-                values = obj[field]
+            candidate = obj.get(field)
+            if isinstance(candidate, list):
+                values = candidate
                 break
-    ids = []
-    for x in values:
-        if isinstance(x, str) and WORK_RE.fullmatch(x):
-            ids.append(x)
-        elif isinstance(x, dict):
-            ident = x.get("work_id") or x.get("id") or x.get("wid")
-            if isinstance(ident, str) and WORK_RE.fullmatch(ident):
-                ids.append(ident)
-    if len(ids) == 894 and len(set(ids)) == 894:
-        return sorted(ids)
-    # Only use fallback if the PUBLIC index itself supplies exactly 894 IDs.
+            if isinstance(candidate, dict):
+                values = list(candidate.values())
+                break
+    raw_ids = []
+    for item in values:
+        if isinstance(item, str):
+            raw_ids.append(item)
+        elif isinstance(item, dict):
+            raw_ids.append(item.get("work_id") or item.get("id") or item.get("wid"))
+    print("Public index structure:", type(obj).__name__,
+          list(obj.keys())[:15] if isinstance(obj, dict) else "array",
+          "items", len(values), "item IDs", len(raw_ids), flush=True)
+    noncanonical = [str(x) for x in raw_ids if not isinstance(x, str) or not WORK_RE.fullmatch(x)]
+    print("Non-standard public work IDs:", noncanonical[:40], flush=True)
+    if len(raw_ids) == 894 and len(set(raw_ids)) == 894 and not noncanonical:
+        return sorted(raw_ids)
+    # Fail closed rather than synthesize IDs from the private master or work titles.
     all_ids = set(re.findall(r"W\d{4}", json.dumps(obj, ensure_ascii=False)))
-    need(len(all_ids) == 894, f"Public index has {len(all_ids)} usable IDs, expected 894")
-    return sorted(all_ids)
+    raise RuntimeError(
+        f"Public index cannot yield 894 valid distinct work IDs; "
+        f"items={len(raw_ids)}, W4 prefixes={len(all_ids)}, "
+        f"nonstandard={len(noncanonical)}; no publication")
 
 def get_work(wid):
     obj, raw = read("/works/" + wid)
