@@ -1,0 +1,76 @@
+name: Publish audited Sites v25 public mirror
+on:
+  push:
+    branches: [main]
+    paths:
+      - publisher.py
+      - .github/workflows/publish-v25.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dg-public-v25-once
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate public-only mirror and validate counts, scope and SHA-256
+        run: python publisher.py
+      - name: Independently verify manifest and exclude PDFs
+        run: |
+          sha256sum -c MANIFEST.sha256 > /tmp/dg-manifest-results.txt
+          test "$(find works -maxdepth 1 -name 'W*.json' -type f | wc -l)" -eq 894
+          test "$(wc -l < claims.jsonl)" -eq 8656
+          test "$(wc -l < evidence.jsonl)" -eq 9190
+          test "$(wc -l < links.jsonl)" -eq 7947
+          test "$(find . -type f -iname '*.pdf' -not -path './.git/*' | wc -l)" -eq 0
+          unzip -tq dg-public-v25.zip
+      - name: Publish snapshot in a single commit
+        run: |
+          git config user.name "digital-governance-public-mirror"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md MANIFEST.sha256 index.json works claims.jsonl evidence.jsonl links.jsonl
+          git commit -m "Publish exact public v25 API snapshot (894 works, no PDFs)"
+          git push origin HEAD:main
+      - name: Create v25 Release with single ZIP asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v25 dg-public-v25.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target main \
+            --title "Digital Governance public API mirror v25" \
+            --notes "Only public v25 fields. 894 works; 8656 claims; 9190 evidence; 7947 links; no PDFs or private annotations."
+      - name: Anonymous raw GitHub and Release ZIP verification
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main"
+          ASSET="https://github.com/$GITHUB_REPOSITORY/releases/download/v25/dg-public-v25.zip"
+          ok=0
+          for i in $(seq 1 15); do
+            if curl -fLsS --retry 2 "$BASE/index.json" -o /tmp/dg-raw-index.json && cmp -s index.json /tmp/dg-raw-index.json; then
+              ok=1
+              break
+            fi
+            sleep 4
+          done
+          test "$ok" -eq 1
+          for name in MANIFEST.sha256 works/W0001.json works/W0196.json claims.jsonl evidence.jsonl links.jsonl; do
+            curl -fLsS --retry 4 "$BASE/$name" -o /tmp/dg-check
+            cmp "$name" /tmp/dg-check
+          done
+          curl -fLsS --retry 5 --retry-delay 4 "$ASSET" -o /tmp/dg-release.zip
+          cmp dg-public-v25.zip /tmp/dg-release.zip
+          unzip -tq /tmp/dg-release.zip
+          echo "ANONYMOUS VERIFICATION PASSED"
+          echo "REPO=https://github.com/$GITHUB_REPOSITORY"
+          echo "RAW=$BASE/index.json"
+          echo "ASSET=$ASSET"
