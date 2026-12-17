@@ -14,7 +14,7 @@ import zipfile
 SOURCE = "https://digital-governance-static-research-20261107.upbeatgoose67.chatgpt.site/api/v1"
 EXPECTED = {"works": 894, "claims": 8656, "evidence": 9190, "links": 7947}
 OUTPUT = Path(".")
-WORK_RE = re.compile(r"^W\d{4}$")
+WORK_RE = re.compile(r"^W\d{4}(?:-C\d+)?$")
 FORBIDDEN_FIELDS = re.compile(
     r"(^|_)(personal_notes?|private_notes?|user_notes?|local_path|private_path|"
     r"r2_(?:key|secret|token|bucket|path)|access_token|refresh_token|api_key|"
